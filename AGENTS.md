@@ -19,7 +19,7 @@ The first three scripts work with local sample data in `Input/` and `Config/conf
 
 ### Key dependencies
 
-- **Gurobi** (`gurobipy`) is the core optimization solver. The VM has a restricted (non-production) license pre-installed that expires 2027-11-29. No separate license setup is needed.
+- **Gurobi** (`gurobipy`) is the core optimization solver. The pip package bundles a **restricted (non-production) license** that expires 2027-11-29. This works in cloud VMs without any separate license file — no `gurobi.lic` or license server is needed. The sample models in this repo are small enough (< 2000 variables/constraints) to fit within the restricted license limits. If models grow beyond those limits, a full Gurobi license would be required.
 - The pinned versions in `requirements.txt` are incompatible with Python 3.12. Install without version pins: `pip install pandas numpy matplotlib gurobipy PuLP requests xlrd xlwt`.
 - `xlrd` v2.x only supports `.xlsx`; the codebase uses `.xls` files which are read via `xlrd` v2's limited `.xls` support. This works for the sample data.
 
