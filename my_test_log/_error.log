@@ -6,3 +6,4 @@
 [2023-09-08 16:06:32] [error] [d:/Seafile/私人资料库/sf_2023/产学研/Code/optimization/optimization_24h.py - 91 - <module>] excel输出失败,错误原因为[Errno 13] Permission denied: 'Output/dict_opt_plot_24h.xls'
 [2023-11-29 15:34:14] [error] [D:\programfile\MPC_change\add_24+4\optimization-MPC\optimization_24+4h.py - 166 - <module>] excel输出失败,错误原因为module 'pandas' has no attribute 'to_csv'
 [2023-11-29 15:38:50] [error] [D:\programfile\MPC_change\add_24+4\optimization-MPC\optimization_24+4h.py - 166 - <module>] excel输出失败,错误原因为[Errno 13] Permission denied: 'Output/dict_plot_24+4h.xls'
+[2026-06-22 20:30:00] [error] [/Users/guoguoguo/Seafile/guo_file/sf_paper/MPC-paper/optimization-MPC/optimization_dataplatform.py - 25 - <module>] 读取config失败,错误原因为[Errno 2] No such file or directory: 'data_optimize/优化控制/Config/config.json'

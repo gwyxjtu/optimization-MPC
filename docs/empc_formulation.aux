@@ -1,0 +1,82 @@
+\relax 
+\providecommand\hyper@newdestlabel[2]{}
+\providecommand*\HyPL@Entry[1]{}
+\HyPL@Entry{0<</S/D>>}
+\@writefile{toc}{\contentsline {section}{\numberline {1}双层滚动优化架构概述}{1}{section.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {2}微电网物理模型}{1}{section.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.1}设备效率模型}{1}{subsection.2.1}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {1}{\ignorespaces 设备效率模型}}{1}{table.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.2}能量平衡约束}{1}{subsection.2.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{电力平衡}{1}{section*.1}\protected@file@percent }
+\newlabel{eq:ele_balance}{{1}{1}{电力平衡}{equation.1}{}}
+\@writefile{toc}{\contentsline {paragraph}{热力平衡}{1}{section*.2}\protected@file@percent }
+\newlabel{eq:thermal_balance}{{2}{1}{热力平衡}{equation.2}{}}
+\@writefile{toc}{\contentsline {paragraph}{冷力平衡}{2}{section*.3}\protected@file@percent }
+\newlabel{eq:cold_balance}{{3}{2}{冷力平衡}{equation.3}{}}
+\@writefile{toc}{\contentsline {paragraph}{氢气平衡}{2}{section*.4}\protected@file@percent }
+\newlabel{eq:h2_balance}{{4}{2}{氢气平衡}{equation.4}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {3}上层：日前经济调度}{2}{section.3}\protected@file@percent }
+\newlabel{eq:dayahead_obj}{{5}{2}{上层：日前经济调度}{equation.5}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {4}下层：日内跟踪 QP 问题}{2}{section.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.1}状态空间模型}{2}{subsection.4.1}\protected@file@percent }
+\newlabel{eq:state_transition}{{9}{2}{状态空间模型}{equation.9}{}}
+\@writefile{toc}{\contentsline {paragraph}{第 1 行（热水罐温度~$T_{\mathrm  {ht}}$）}{3}{section*.5}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{第 2 行（冷水罐温度~$T_{\mathrm  {ct}}$）}{3}{section*.6}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{第 3 行（储氢量~$h_{\mathrm  {sto}}$）}{3}{section*.7}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{汇总}{3}{section*.8}\protected@file@percent }
+\newlabel{eq:Bu}{{16}{3}{汇总}{equation.16}{}}
+\newlabel{eq:bd}{{17}{3}{汇总}{equation.17}{}}
+\newlabel{eq:psi}{{18}{3}{汇总}{equation.18}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.2}跟踪二次规划}{4}{subsection.4.2}\protected@file@percent }
+\newlabel{eq:tracking_qp}{{20}{4}{跟踪二次规划}{equation.20}{}}
+\newlabel{eq:qp_constraints}{{22}{4}{跟踪二次规划}{equation.22}{}}
+\newlabel{eq:u_box}{{22a}{4}{跟踪二次规划}{equation.22a}{}}
+\newlabel{eq:x_box}{{22b}{4}{跟踪二次规划}{equation.22b}{}}
+\newlabel{eq:pur_nonneg}{{22c}{4}{跟踪二次规划}{equation.22c}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {5}多参数二次规划 (mp-QP) 的标准形式}{4}{section.5}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.1}标准化}{4}{subsection.5.1}\protected@file@percent }
+\newlabel{eq:mpqp_standard}{{25}{4}{标准化}{equation.25}{}}
+\newlabel{eq:theta}{{26}{4}{标准化}{equation.26}{}}
+\@writefile{toc}{\contentsline {paragraph}{Hessian 矩阵（常矩阵）}{4}{section*.9}\protected@file@percent }
+\newlabel{eq:hessian}{{27}{4}{Hessian 矩阵（常矩阵）}{equation.27}{}}
+\@writefile{toc}{\contentsline {paragraph}{线性代价系数矩阵}{5}{section*.10}\protected@file@percent }
+\newlabel{eq:Cf}{{28}{5}{线性代价系数矩阵}{equation.28}{}}
+\@writefile{toc}{\contentsline {paragraph}{不等式约束矩阵（共~$n_c = 15$~条约束）}{5}{section*.11}\protected@file@percent }
+\newlabel{eq:G_matrix}{{29}{5}{不等式约束矩阵（共~$n_c = 15$~条约束）}{equation.29}{}}
+\newlabel{eq:w_vector}{{30}{5}{不等式约束矩阵（共~$n_c = 15$~条约束）}{equation.30}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {6}基于 KKT 条件的显式求解}{5}{section.6}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {6.1}KKT 最优性条件}{5}{subsection.6.1}\protected@file@percent }
+\newlabel{eq:kkt}{{31}{5}{KKT 最优性条件}{equation.31}{}}
+\newlabel{eq:kkt_stationary}{{31a}{5}{KKT 最优性条件}{equation.31a}{}}
+\newlabel{eq:kkt_primal}{{31b}{5}{KKT 最优性条件}{equation.31b}{}}
+\newlabel{eq:kkt_dual}{{31c}{5}{KKT 最优性条件}{equation.31c}{}}
+\newlabel{eq:kkt_complementary}{{31d}{5}{KKT 最优性条件}{equation.31d}{}}
+\newlabel{eq:active_binding}{{32}{5}{KKT 最优性条件}{equation.32}{}}
+\newlabel{eq:inactive_zero}{{33}{5}{KKT 最优性条件}{equation.33}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {6.2}KKT 线性系统}{6}{subsection.6.2}\protected@file@percent }
+\newlabel{eq:kkt_system}{{34}{6}{KKT 线性系统}{equation.34}{}}
+\newlabel{eq:kkt_solution}{{35}{6}{KKT 线性系统}{equation.35}{}}
+\newlabel{eq:pwa_control}{{36}{6}{KKT 线性系统}{equation.36}{}}
+\newlabel{eq:pwa_dual}{{37}{6}{KKT 线性系统}{equation.37}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {6.3}临界区域 (Critical Region)}{6}{subsection.6.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{条件 1：对偶可行性}{6}{section*.12}\protected@file@percent }
+\newlabel{eq:cr_dual}{{38}{6}{条件 1：对偶可行性}{equation.38}{}}
+\@writefile{toc}{\contentsline {paragraph}{条件 2：原始可行性}{6}{section*.13}\protected@file@percent }
+\newlabel{eq:cr_primal}{{39}{6}{条件 2：原始可行性}{equation.39}{}}
+\newlabel{eq:cr_polyhedron}{{40}{6}{条件 2：原始可行性}{equation.40}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {7}离线枚举算法}{7}{section.7}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {7.1}枚举策略}{7}{subsection.7.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {7.2}互斥约束剔除}{7}{subsection.7.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {7.3}可行性筛选}{7}{subsection.7.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {8}在线查表控制}{7}{section.8}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {8.1}参数向量构造}{7}{subsection.8.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {8.2}点定位与控制律计算}{7}{subsection.8.2}\protected@file@percent }
+\@writefile{loa}{\contentsline {algorithm}{\numberline {1}{\ignorespaces 离线 mp-QP 枚举求解}}{8}{algorithm.1}\protected@file@percent }
+\newlabel{alg:offline}{{1}{8}{可行性筛选}{algorithm.1}{}}
+\@writefile{loa}{\contentsline {algorithm}{\numberline {2}{\ignorespaces 在线查表求解}}{8}{algorithm.2}\protected@file@percent }
+\newlabel{alg:online}{{2}{8}{点定位与控制律计算}{algorithm.2}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {2}{\ignorespaces 在线与离线计算复杂度对比}}{9}{table.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {8.3}计算复杂度分析}{9}{subsection.8.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {9}符号表}{9}{section.9}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {3}{\ignorespaces 主要符号说明}}{9}{table.3}\protected@file@percent }
+\gdef \@abspage@last{9}

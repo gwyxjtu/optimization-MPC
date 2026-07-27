@@ -1,0 +1,13 @@
+\ Model debug_copy
+\ LP format - for model browsing. Use MPS format to capture full model detail.
+Minimize
+ 
+Subject To
+ R0: C0 - C1 - C2 - C3 + C4 = -1476.5
+ R2: 4 C1 + 116.6666666666667 C6 = 916.6666666666667
+Bounds
+ C1 free
+ -infinity <= C2 <= 55
+ -infinity <= C3 <= 1200
+ C6 >= 4
+End

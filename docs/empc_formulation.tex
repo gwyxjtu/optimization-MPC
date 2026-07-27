@@ -1,0 +1,612 @@
+\documentclass[11pt,a4paper]{article}
+
+% ==================== 宏包 ====================
+\usepackage[UTF8]{ctex}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{geometry}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric}
+
+\geometry{left=2.5cm, right=2.5cm, top=2.5cm, bottom=2.5cm}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\bx}{\bm{x}}
+\newcommand{\bu}{\bm{u}}
+\newcommand{\bd}{\bm{d}}
+\newcommand{\btheta}{\bm{\theta}}
+\newcommand{\blambda}{\bm{\lambda}}
+\newcommand{\bpsi}{\bm{\psi}}
+
+\title{\textbf{含氢微电网日前--日内双层经济模型预测控制\\的显式求解方法 (eMPC)}}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+
+% ============================================================
+\section{双层滚动优化架构概述}
+% ============================================================
+
+本文提出一种日前--日内双层滚动优化架构，用于含氢微电网的经济最优运行控制。
+
+\begin{itemize}[leftmargin=2em]
+    \item \textbf{上层（日前经济调度）}：以~1~小时为步长，求解~24~小时经济调度线性规划 (LP)，最小化运行成本 (OPEX)，产出参考轨迹~$\bx^{\mathrm{ref}}$~和参考控制~$\bu^{\mathrm{ref}}$。
+    \item \textbf{下层（日内跟踪纠偏）}：以~5~分钟为步长（与实际部署控制周期一致），预测时域~$N_p = 12$（即~1~小时），控制时域~$N_c = 1$（move blocking），基于多参数二次规划 (mp-QP) 的~KKT~对偶条件，将在线~QP~优化离线化为查表操作，实现微秒级闭环跟踪控制。
+\end{itemize}
+
+
+% ============================================================
+\section{微电网物理模型}
+% ============================================================
+
+\subsection{设备效率模型}
+
+微电网包含以下核心设备，各设备的输入--输出关系为线性耦合：
+
+\begin{table}[htbp]
+\centering
+\caption{设备效率模型}
+\begin{tabular}{llll}
+\toprule
+设备 & 符号 & 效率关系 \\
+\midrule
+燃料电池 (FC) & $P_{\mathrm{fc}},\; G_{\mathrm{fc}},\; H_{\mathrm{fc}}$ & $P_{\mathrm{fc}} = \eta_{\mathrm{fc}}^{p} H_{\mathrm{fc}},\quad G_{\mathrm{fc}} = \eta_{\mathrm{fc}}^{g} H_{\mathrm{fc}}$ \\
+热泵 (HP) & $P_{\mathrm{hp}},\; G_{\mathrm{hp}},\; Q_{\mathrm{hp}}$ & $G_{\mathrm{hp}} = \beta_{\mathrm{hp}}^{g} P_{\mathrm{hp}},\quad Q_{\mathrm{hp}} = \beta_{\mathrm{hp}}^{q} P_{\mathrm{hp}}$ \\
+电解槽 (EL) & $P_{\mathrm{el}},\; H_{\mathrm{el}}$ & $H_{\mathrm{el}} = \beta_{\mathrm{el}} P_{\mathrm{el}}$ \\
+电锅炉 (EB) & $P_{\mathrm{eb}},\; G_{\mathrm{eb}}$ & $G_{\mathrm{eb}} = \beta_{\mathrm{eb}} P_{\mathrm{eb}}$ \\
+光伏 (PV) & $P_{\mathrm{pv}}$ & $P_{\mathrm{pv}} \leq I_{\mathrm{solar}} \cdot A_{\mathrm{pv}} \cdot \beta_{\mathrm{pv}}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{能量平衡约束}
+
+系统满足电、热、冷、氢四种能量平衡：
+
+\paragraph{电力平衡}
+\begin{equation}\label{eq:ele_balance}
+    P_{\mathrm{fc}}^t + P_{\mathrm{pur}}^t + P_{\mathrm{pv}}^t = P_{\mathrm{el}}^t + P_{\mathrm{eb}}^t + P_{\mathrm{hp}}^t + P_{\mathrm{pump}}^t + P_{\mathrm{load}}^t
+\end{equation}
+
+\paragraph{热力平衡}
+\begin{equation}\label{eq:thermal_balance}
+    c \cdot m_{\mathrm{ht}} \left( T_{\mathrm{ht}}^{t} - T_{\mathrm{ht}}^{t-1} \right) = \Delta t \left( G_{\mathrm{fc}}^t + G_{\mathrm{hp}}^t + G_{\mathrm{eb}}^t - G_{\mathrm{load}}^t \right)
+\end{equation}
+
+\paragraph{冷力平衡}
+\begin{equation}\label{eq:cold_balance}
+    c \cdot m_{\mathrm{ct}} \left( T_{\mathrm{ct}}^{t} - T_{\mathrm{ct}}^{t-1} \right) = \Delta t \left( Q_{\mathrm{load}}^t - Q_{\mathrm{hp}}^t \right)
+\end{equation}
+
+\paragraph{氢气平衡}
+\begin{equation}\label{eq:h2_balance}
+    h_{\mathrm{sto}}^{t} - h_{\mathrm{sto}}^{t-1} = \Delta t \left( H_{\mathrm{el}}^t - H_{\mathrm{fc}}^t \right) + H_{\mathrm{pur}}^t
+\end{equation}
+
+其中~$c = 4200 / 3.6 \times 10^{-6}$~为水的比热容换算系数，$m_{\mathrm{ht}}$、$m_{\mathrm{ct}}$~分别为热水罐和冷水罐的水质量，$\Delta t$~为时间步长。
+
+
+% ============================================================
+\section{上层：日前经济调度}
+% ============================================================
+
+日前经济调度以~24~小时为优化窗口（$\Delta t = 1\,\mathrm{h}$），目标函数为最小化总运行成本：
+
+\begin{equation}\label{eq:dayahead_obj}
+    \min \sum_{t=0}^{23} \left( \lambda_{\mathrm{ele}}^{t} \cdot P_{\mathrm{pur}}^t + \lambda_{\mathrm{H_2}} \cdot H_{\mathrm{pur}}^t \right)
+\end{equation}
+
+约束条件包括：
+\begin{enumerate}[leftmargin=2em]
+    \item 能量平衡约束~\eqref{eq:ele_balance}--\eqref{eq:h2_balance}；
+    \item 设备容量约束：
+    \begin{equation}
+        0 \leq P_{\mathrm{fc}}^t \leq P_{\mathrm{fc}}^{\max}, \quad
+        0 \leq P_{\mathrm{hp}}^t \leq P_{\mathrm{hp}}^{\max}, \quad
+        0 \leq P_{\mathrm{el}}^t \leq P_{\mathrm{el}}^{\max}, \quad
+        0 \leq P_{\mathrm{eb}}^t \leq P_{\mathrm{eb}}^{\max}
+    \end{equation}
+    \item 储能状态约束：
+    \begin{equation}
+        T_{\mathrm{ht}}^{\min} \leq T_{\mathrm{ht}}^t \leq T_{\mathrm{ht}}^{\max}, \quad
+        T_{\mathrm{ct}}^{\min} \leq T_{\mathrm{ct}}^t \leq T_{\mathrm{ct}}^{\max}, \quad
+        0 \leq h_{\mathrm{sto}}^t \leq h_{\mathrm{sto}}^{\max}
+    \end{equation}
+    \item 初末端储能边界条件。
+\end{enumerate}
+
+求解得到日前参考轨迹~$\bx^{\mathrm{ref}} = \{T_{\mathrm{ht}}^{\mathrm{ref}}, T_{\mathrm{ct}}^{\mathrm{ref}}, h_{\mathrm{sto}}^{\mathrm{ref}}\}$~和参考控制~$\bu^{\mathrm{ref}} = \{P_{\mathrm{fc}}^{\mathrm{ref}}, P_{\mathrm{hp}}^{\mathrm{ref}}, P_{\mathrm{el}}^{\mathrm{ref}}, P_{\mathrm{eb}}^{\mathrm{ref}}\}$。
+
+
+% ============================================================
+\section{下层：日内跟踪 QP 问题}
+% ============================================================
+
+\subsection{状态空间模型}
+
+定义状态向量、控制向量和干扰向量：
+\begin{equation}
+    \bx = \begin{bmatrix} T_{\mathrm{ht}} \\ T_{\mathrm{ct}} \\ h_{\mathrm{sto}} \end{bmatrix} \in \R^3, \quad
+    \bu = \begin{bmatrix} P_{\mathrm{fc}} \\ P_{\mathrm{hp}} \\ P_{\mathrm{el}} \\ P_{\mathrm{eb}} \end{bmatrix} \in \R^4, \quad
+    \bd = \begin{bmatrix} P_{\mathrm{load}} \\ G_{\mathrm{load}} \\ Q_{\mathrm{load}} \\ I_{\mathrm{solar}} \end{bmatrix} \in \R^4
+\end{equation}
+
+将能量平衡方程~\eqref{eq:thermal_balance}--\eqref{eq:h2_balance}~代入设备效率模型，可得单步状态转移：
+\begin{equation}\label{eq:state_transition}
+    \bx_{k+1} = \bx_k + B_u \bu_k + \bm{b}_d(\bd_k)
+\end{equation}
+
+其中~$\Delta t = 1/12\,\mathrm{h}$~(5 分钟)。以下逐行推导~$B_u$~的各元素。
+
+\paragraph{第 1 行（热水罐温度~$T_{\mathrm{ht}}$）}
+由热力平衡~\eqref{eq:thermal_balance}~可得：
+\begin{equation}
+    T_{\mathrm{ht}}^{k+1} = T_{\mathrm{ht}}^{k} + \frac{\Delta t}{c \cdot m_{\mathrm{ht}}} \left( G_{\mathrm{fc}} + G_{\mathrm{hp}} + G_{\mathrm{eb}} - G_{\mathrm{load}} \right)
+\end{equation}
+代入设备效率模型~$G_{\mathrm{fc}} = \eta_{\mathrm{fc}}^g \cdot P_{\mathrm{fc}} / \eta_{\mathrm{fc}}^p$，$G_{\mathrm{hp}} = \beta_{\mathrm{hp}}^g \cdot P_{\mathrm{hp}}$，$G_{\mathrm{eb}} = \beta_{\mathrm{eb}} \cdot P_{\mathrm{eb}}$，分离控制变量得：
+\begin{equation}
+    T_{\mathrm{ht}}^{k+1} = T_{\mathrm{ht}}^{k} + \underbrace{\frac{\Delta t \cdot \eta_{\mathrm{fc}}^g}{c \cdot m_{\mathrm{ht}} \cdot \eta_{\mathrm{fc}}^p}}_{B_u(1,1)} P_{\mathrm{fc}} + \underbrace{\frac{\Delta t \cdot \beta_{\mathrm{hp}}^g}{c \cdot m_{\mathrm{ht}}}}_{B_u(1,2)} P_{\mathrm{hp}} + \underbrace{0}_{B_u(1,3)} \cdot P_{\mathrm{el}} + \underbrace{\frac{\Delta t \cdot \beta_{\mathrm{eb}}}{c \cdot m_{\mathrm{ht}}}}_{B_u(1,4)} P_{\mathrm{eb}} - \frac{\Delta t}{c \cdot m_{\mathrm{ht}}} G_{\mathrm{load}}
+\end{equation}
+
+\paragraph{第 2 行（冷水罐温度~$T_{\mathrm{ct}}$）}
+由冷力平衡~\eqref{eq:cold_balance}~可得：
+\begin{equation}
+    T_{\mathrm{ct}}^{k+1} = T_{\mathrm{ct}}^{k} + \frac{\Delta t}{c \cdot m_{\mathrm{ct}}} \left( Q_{\mathrm{load}} - Q_{\mathrm{hp}} \right)
+\end{equation}
+代入~$Q_{\mathrm{hp}} = \beta_{\mathrm{hp}}^q \cdot P_{\mathrm{hp}}$，分离控制变量得：
+\begin{equation}
+    T_{\mathrm{ct}}^{k+1} = T_{\mathrm{ct}}^{k} + \underbrace{0}_{B_u(2,1)} \cdot P_{\mathrm{fc}} \underbrace{- \frac{\Delta t \cdot \beta_{\mathrm{hp}}^q}{c \cdot m_{\mathrm{ct}}}}_{B_u(2,2)} P_{\mathrm{hp}} + \underbrace{0}_{B_u(2,3)} \cdot P_{\mathrm{el}} + \underbrace{0}_{B_u(2,4)} \cdot P_{\mathrm{eb}} + \frac{\Delta t}{c \cdot m_{\mathrm{ct}}} Q_{\mathrm{load}}
+\end{equation}
+
+\paragraph{第 3 行（储氢量~$h_{\mathrm{sto}}$）}
+由氢气平衡~\eqref{eq:h2_balance}~可得（忽略购氢项）：
+\begin{equation}
+    h_{\mathrm{sto}}^{k+1} = h_{\mathrm{sto}}^{k} + \Delta t \left( H_{\mathrm{el}} - H_{\mathrm{fc}} \right)
+\end{equation}
+代入~$H_{\mathrm{el}} = \beta_{\mathrm{el}} \cdot P_{\mathrm{el}}$，$H_{\mathrm{fc}} = P_{\mathrm{fc}} / \eta_{\mathrm{fc}}^p$，分离控制变量得：
+\begin{equation}
+    h_{\mathrm{sto}}^{k+1} = h_{\mathrm{sto}}^{k} \underbrace{- \frac{\Delta t}{\eta_{\mathrm{fc}}^p}}_{B_u(3,1)} P_{\mathrm{fc}} + \underbrace{0}_{B_u(3,2)} \cdot P_{\mathrm{hp}} + \underbrace{\Delta t \cdot \beta_{\mathrm{el}}}_{B_u(3,3)} P_{\mathrm{el}} + \underbrace{0}_{B_u(3,4)} \cdot P_{\mathrm{eb}}
+\end{equation}
+
+\paragraph{汇总} 将上述系数整理为控制输入矩阵~$B_u \in \R^{3 \times 4}$：
+\begin{equation}\label{eq:Bu}
+    B_u = \begin{bmatrix}
+        \dfrac{\Delta t \cdot \eta_{\mathrm{fc}}^g}{c \cdot m_{\mathrm{ht}} \cdot \eta_{\mathrm{fc}}^p} & \dfrac{\Delta t \cdot \beta_{\mathrm{hp}}^g}{c \cdot m_{\mathrm{ht}}} & 0 & \dfrac{\Delta t \cdot \beta_{\mathrm{eb}}}{c \cdot m_{\mathrm{ht}}} \\[8pt]
+        0 & -\dfrac{\Delta t \cdot \beta_{\mathrm{hp}}^q}{c \cdot m_{\mathrm{ct}}} & 0 & 0 \\[8pt]
+        -\dfrac{\Delta t}{\eta_{\mathrm{fc}}^p} & 0 & \Delta t \cdot \beta_{\mathrm{el}} & 0
+    \end{bmatrix}
+\end{equation}
+
+干扰对状态的影响为：
+\begin{equation}\label{eq:bd}
+    \bm{b}_d(\bd_k) = \begin{bmatrix}
+        -\dfrac{\Delta t}{c \cdot m_{\mathrm{ht}}} G_{\mathrm{load}} \\[6pt]
+        \dfrac{\Delta t}{c \cdot m_{\mathrm{ct}}} Q_{\mathrm{load}} \\[6pt]
+        0
+    \end{bmatrix}
+\end{equation}
+
+定义\textbf{自由演化状态}（无控制作用下的状态预测值）：
+\begin{equation}\label{eq:psi}
+    \bpsi = \bx_k + \bm{b}_d(\bd_k)
+\end{equation}
+
+则状态转移简化为：
+\begin{equation}
+    \bx_{k+1} = \bpsi + B_u \bu
+\end{equation}
+
+\subsection{多步预测与 Move Blocking}
+
+下层控制器采用有限时域滚动优化：预测时域为~$N_p = 12$~步（对应的物理时间为~$N_p \cdot \Delta t = 1$~小时），每~5~分钟进行一次控制器重算。为控制离线临界区域规模，采用~move blocking~策略：整个预测视界内\textbf{控制量保持不变}（控制时域~$N_c = 1$），即：
+\begin{equation}\label{eq:move_blocking}
+    \bu_k = \bu_{k+1} = \cdots = \bu_{k+N_p - 1} \triangleq \bu
+\end{equation}
+
+在此假设下，反复调用单步转移方程~\eqref{eq:state_transition}~可得~$N_p$~步终端状态：
+\begin{equation}\label{eq:multi_step}
+    \bx_{k+N_p} = \bx_k + \sum_{i=0}^{N_p-1} \Big( B_u \bu + \bm{b}_d(\bd_{k+i}) \Big)
+               = \bx_k + N_p \cdot B_u \cdot \bu + \sum_{i=0}^{N_p-1} \bm{b}_d(\bd_{k+i})
+\end{equation}
+
+定义~$N_p$~步\textbf{累积控制矩阵}和\textbf{累积干扰}：
+\begin{equation}\label{eq:Bcum}
+    \bar{B}_u = N_p \cdot B_u \in \R^{3 \times 4}
+\end{equation}
+\begin{equation}\label{eq:bdcum}
+    \bar{\bm{b}}_d = \sum_{i=0}^{N_p-1} \bm{b}_d(\bd_{k+i}) \in \R^3
+\end{equation}
+
+在实时控制中，扰动~$\bd_{k+i}$（$i \geq 1$）无法准确预知，因此实际计算时用当前时刻的量测值作为整个预测视界内的常数近似（即~$\bd_{k+i} \approx \bd_k, \, \forall i$），则累积干扰简化为：
+\begin{equation}
+    \bar{\bm{b}}_d \approx N_p \cdot \bm{b}_d(\bd_k)
+\end{equation}
+
+定义~$N_p$~步\textbf{自由演化状态}：
+\begin{equation}\label{eq:psi_cum}
+    \bar{\bpsi} = \bx_k + \bar{\bm{b}}_d
+\end{equation}
+
+则~$N_p$~步终端状态简化为：
+\begin{equation}\label{eq:x_cum}
+    \bx_{k+N_p} = \bar{\bpsi} + \bar{B}_u \bu
+\end{equation}
+
+\subsection{参考轨迹的跨小时平均}
+
+参考轨迹~$\bx^{\mathrm{ref}}$~和~$\bu^{\mathrm{ref}}$~由日前经济调度按小时粒度给出。当预测时域跨越小时边界时，按所在时间比例加权取平均：
+\begin{equation}\label{eq:ref_avg}
+    \bx^{\mathrm{ref}}_{\mathrm{avg}} = \frac{1}{N_p} \sum_{i=0}^{N_p-1} \bx^{\mathrm{ref}}_{k+i}, \qquad
+    \bu^{\mathrm{ref}}_{\mathrm{avg}} = \frac{1}{N_p} \sum_{i=0}^{N_p-1} \bu^{\mathrm{ref}}_{k+i}
+\end{equation}
+
+其中~$\bx^{\mathrm{ref}}_{k+i}$~和~$\bu^{\mathrm{ref}}_{k+i}$~按对应的小时档位插值。
+
+\subsection{跟踪二次规划}
+
+日内 eMPC 控制器求解如下~$N_p$~步预测、$N_c=1$~控制的跟踪 QP：
+\begin{equation}\label{eq:tracking_qp}
+    \boxed{
+    \min_{\bu} \; J(\bu) = \left\| \bx_{k+N_p} - \bx^{\mathrm{ref}}_{\mathrm{avg}} \right\|_Q^2 + \left\| \bu - \bu^{\mathrm{ref}}_{\mathrm{avg}} \right\|_R^2
+    }
+\end{equation}
+\begin{equation*}
+    = \left\| \bar{\bpsi} + \bar{B}_u \bu - \bx^{\mathrm{ref}}_{\mathrm{avg}} \right\|_Q^2 + \left\| \bu - \bu^{\mathrm{ref}}_{\mathrm{avg}} \right\|_R^2
+\end{equation*}
+
+其中权重矩阵为：
+\begin{equation}
+    Q = \mathrm{diag}(1000,\; 1000,\; 10) \in \R^{3 \times 3}, \quad
+    R = \mathrm{diag}(0.1,\; 0.1,\; 0.1,\; 0.1) \in \R^{4 \times 4}
+\end{equation}
+
+约束条件为：
+\begin{subequations}\label{eq:qp_constraints}
+\begin{align}
+    \bm{0} \leq \bu &\leq \bu^{\max} & & \text{（控制量箱约束）} \label{eq:u_box} \\
+    \bx^{\min} \leq \bar{\bpsi} + \bar{B}_u \bu &\leq \bx^{\max} & & \text{（终端状态箱约束）} \label{eq:x_box} \\
+    P_{\mathrm{fc}} - P_{\mathrm{hp}} - P_{\mathrm{el}} - P_{\mathrm{eb}} &\leq p_{\mathrm{surplus}} & & \text{（购电非负约束）} \label{eq:pur_nonneg}
+\end{align}
+\end{subequations}
+
+其中购电非负约束~\eqref{eq:pur_nonneg}~由电力平衡~\eqref{eq:ele_balance}~推导而来：
+\begin{equation}
+    P_{\mathrm{pur}} = P_{\mathrm{el}} + P_{\mathrm{eb}} + P_{\mathrm{hp}} + P_{\mathrm{pump}} + P_{\mathrm{load}} - P_{\mathrm{fc}} - P_{\mathrm{pv}} \geq 0
+\end{equation}
+
+定义~$p_{\mathrm{surplus}} = P_{\mathrm{load}} + P_{\mathrm{pump}} - P_{\mathrm{pv}}$，则上式等价于：
+\begin{equation}
+    P_{\mathrm{fc}} - P_{\mathrm{hp}} - P_{\mathrm{el}} - P_{\mathrm{eb}} \leq p_{\mathrm{surplus}}
+\end{equation}
+
+
+% ============================================================
+\section{多参数二次规划 (mp-QP) 的标准形式}
+% ============================================================
+
+\subsection{标准化}
+
+将跟踪 QP \eqref{eq:tracking_qp} 改写为依赖参数~$\btheta$~的标准 mp-QP 形式：
+\begin{equation}\label{eq:mpqp_standard}
+    \min_{\bu} \; \frac{1}{2} \bu^T H \bu + (C_f \btheta)^T \bu, \quad
+    \text{s.t.} \; G \bu \leq \bm{w} + S \btheta
+\end{equation}
+
+其中\textbf{参数向量}（包含~$N_p$~步累积自由演化状态和跨小时平均参考值）：
+\begin{equation}\label{eq:theta}
+    \btheta = \begin{bmatrix} \bar{\bpsi} \\ \bu^{\mathrm{ref}}_{\mathrm{avg}} \\ \bx^{\mathrm{ref}}_{\mathrm{avg}} \\ p_{\mathrm{surplus}} \end{bmatrix} \in \R^{11}
+\end{equation}
+
+各矩阵定义如下：
+
+\paragraph{Hessian 矩阵（常矩阵）}
+\begin{equation}\label{eq:hessian}
+    H = 2 \left( \bar{B}_u^T Q \bar{B}_u + R \right) \in \R^{4 \times 4}
+\end{equation}
+
+\paragraph{线性代价系数矩阵}
+\begin{equation}\label{eq:Cf}
+    C_f = \begin{bmatrix}
+        2 \bar{B}_u^T Q & -2R & -2 \bar{B}_u^T Q & \bm{0}
+    \end{bmatrix} \in \R^{4 \times 11}
+\end{equation}
+
+即~$C_f \btheta = 2 \bar{B}_u^T Q (\bar{\bpsi} - \bx^{\mathrm{ref}}_{\mathrm{avg}}) - 2R \bu^{\mathrm{ref}}_{\mathrm{avg}}$。
+
+\paragraph{不等式约束矩阵（共~$n_c = 15$~条约束）}
+\begin{equation}\label{eq:G_matrix}
+    G = \begin{bmatrix}
+        I_4 \\          % 约束 0-3: u ≤ u_max
+        -I_4 \\         % 约束 4-7: u ≥ 0
+        \bar{B}_u \\    % 约束 8-10: x_{k+N_p} ≤ x_max
+        -\bar{B}_u \\   % 约束 11-13: x_{k+N_p} ≥ x_min
+        \bm{e}^T        % 约束 14: 购电非负
+    \end{bmatrix} \in \R^{15 \times 4}
+\end{equation}
+
+其中~$\bm{e}^T = [1, -1, -1, -1]$。
+
+\begin{equation}\label{eq:w_vector}
+    \bm{w} = \begin{bmatrix}
+        \bu^{\max} \\
+        \bm{0}_4 \\
+        \bx^{\max} \\
+        -\bx^{\min} \\
+        0
+    \end{bmatrix} \in \R^{15}, \qquad
+    S = \begin{bmatrix}
+        O_{4 \times 11} \\
+        O_{4 \times 11} \\
+        -[I_3 \;|\; O_{3 \times 8}] \\
+        [I_3 \;|\; O_{3 \times 8}] \\
+        [\bm{0}_{1 \times 10} \;|\; 1]
+    \end{bmatrix} \in \R^{15 \times 11}
+\end{equation}
+
+
+% ============================================================
+\section{基于 KKT 条件的显式求解}
+% ============================================================
+
+\subsection{KKT 最优性条件}
+
+对于给定活跃约束集~$\mathcal{A} \subseteq \{0, 1, \ldots, n_c - 1\}$（即取等的约束），以及非活跃约束集~$\mathcal{I} = \{0, \ldots, n_c-1\} \setminus \mathcal{A}$，最优解满足 KKT 条件：
+
+\begin{subequations}\label{eq:kkt}
+\begin{align}
+    \text{驻点条件 (Stationarity):} \quad & H \bu^* + C_f \btheta + G^T \blambda^* = \bm{0} \label{eq:kkt_stationary} \\
+    \text{原始可行性 (Primal feas.):} \quad & G \bu^* \leq \bm{w} + S \btheta \label{eq:kkt_primal} \\
+    \text{对偶可行性 (Dual feas.):} \quad & \blambda^* \geq \bm{0} \label{eq:kkt_dual} \\
+    \text{互补松弛 (Complementarity):} \quad & \lambda_i^* \left( G_i \bu^* - w_i - S_i \btheta \right) = 0, \;\; \forall\, i \label{eq:kkt_complementary}
+\end{align}
+\end{subequations}
+
+当预先指定活跃约束集~$\mathcal{A}$~后，互补松弛条件~\eqref{eq:kkt_complementary}~分解为：
+\begin{itemize}[leftmargin=2em]
+    \item 活跃约束（$i \in \mathcal{A}$）：约束取等，$\lambda_i^* \geq 0$
+    \begin{equation}\label{eq:active_binding}
+        G_\mathcal{A} \bu^* = \bm{w}_\mathcal{A} + S_\mathcal{A} \btheta
+    \end{equation}
+    \item 非活跃约束（$i \in \mathcal{I}$）：乘子为零，约束严格满足
+    \begin{equation}\label{eq:inactive_zero}
+        \blambda_\mathcal{I}^* = \bm{0}, \quad G_\mathcal{I} \bu^* < \bm{w}_\mathcal{I} + S_\mathcal{I} \btheta
+    \end{equation}
+\end{itemize}
+
+由此，驻点条件~\eqref{eq:kkt_stationary}~中的~$G^T \blambda^*$~简化为~$G_\mathcal{A}^T \blambda_\mathcal{A}^*$（因为~$\blambda_\mathcal{I}^* = \bm{0}$）。
+
+其中~$G_\mathcal{A}$, $\bm{w}_\mathcal{A}$, $S_\mathcal{A}$~分别为~$G$, $\bm{w}$, $S$~中对应活跃约束行的子矩阵/子向量，$\blambda_\mathcal{A}^*$~为活跃约束对应的拉格朗日乘子。
+
+\subsection{KKT 线性系统}
+
+将简化后的驻点条件（$H \bu^* + C_f \btheta + G_\mathcal{A}^T \blambda_\mathcal{A}^* = \bm{0}$）和活跃约束取等条件~\eqref{eq:active_binding}~联立，构成线性方程组：
+
+\begin{equation}\label{eq:kkt_system}
+    \underbrace{\begin{bmatrix} H & G_\mathcal{A}^T \\ G_\mathcal{A} & O \end{bmatrix}}_{M}
+    \begin{bmatrix} \bu^* \\ \blambda_\mathcal{A}^* \end{bmatrix}
+    =
+    \underbrace{\begin{bmatrix} -C_f \\ S_\mathcal{A} \end{bmatrix}}_{P} \btheta
+    +
+    \underbrace{\begin{bmatrix} \bm{0}_{n_u} \\ \bm{w}_\mathcal{A} \end{bmatrix}}_{\bm{q}}
+\end{equation}
+
+当~$M$~非奇异时，解为：
+\begin{equation}\label{eq:kkt_solution}
+    \begin{bmatrix} \bu^* \\ \blambda_\mathcal{A}^* \end{bmatrix}
+    = M^{-1} P \btheta + M^{-1} \bm{q}
+\end{equation}
+
+由此得到\textbf{分段仿射 (Piecewise Affine, PWA) 控制律}：
+\begin{equation}\label{eq:pwa_control}
+    \boxed{
+    \bu^*(\btheta) = F_i \btheta + \bm{g}_i
+    }
+\end{equation}
+
+以及对偶变量的仿射表达：
+\begin{equation}\label{eq:pwa_dual}
+    \blambda_\mathcal{A}^*(\btheta) = \Lambda_i \btheta + \bm{\mu}_i
+\end{equation}
+
+其中~$F_i$, $\bm{g}_i$~为~$M^{-1} P$~和~$M^{-1} \bm{q}$~的前~$n_u$~行，$\Lambda_i$, $\bm{\mu}_i$~为后~$|\mathcal{A}|$~行。
+
+\subsection{临界区域 (Critical Region)}
+
+每个活跃约束集~$\mathcal{A}_i$~对应的控制律~\eqref{eq:pwa_control}~仅在一个多面体子集~$\mathcal{C}_i \subseteq \R^{11}$（称为\textbf{临界区域}）内有效。临界区域由以下两组条件联合定义：
+
+\paragraph{条件 1：对偶可行性}
+
+拉格朗日乘子非负要求：
+\begin{equation}\label{eq:cr_dual}
+    \blambda_\mathcal{A}^*(\btheta) \geq \bm{0} \quad \Longleftrightarrow \quad -\Lambda_i \btheta \leq \bm{\mu}_i
+\end{equation}
+
+\paragraph{条件 2：原始可行性}
+
+非活跃约束~$\mathcal{I}$~不被违反：
+\begin{equation}\label{eq:cr_primal}
+    G_\mathcal{I} \bu^*(\btheta) \leq \bm{w}_\mathcal{I} + S_\mathcal{I} \btheta \quad \Longleftrightarrow \quad (G_\mathcal{I} F_i - S_\mathcal{I}) \btheta \leq \bm{w}_\mathcal{I} - G_\mathcal{I} \bm{g}_i
+\end{equation}
+
+将上述两组条件合并为统一的多面体形式：
+\begin{equation}\label{eq:cr_polyhedron}
+    \boxed{
+    \mathcal{C}_i = \left\{ \btheta \in \R^{11} \;\middle|\; A_i^{\mathrm{cr}} \btheta \leq \bm{b}_i^{\mathrm{cr}} \right\}
+    }
+\end{equation}
+
+其中：
+\begin{equation}
+    A_i^{\mathrm{cr}} = \begin{bmatrix} -\Lambda_i \\ G_\mathcal{I} F_i - S_\mathcal{I} \end{bmatrix}, \qquad
+    \bm{b}_i^{\mathrm{cr}} = \begin{bmatrix} \bm{\mu}_i \\ \bm{w}_\mathcal{I} - G_\mathcal{I} \bm{g}_i \end{bmatrix}
+\end{equation}
+
+
+% ============================================================
+\section{离线枚举算法}
+% ============================================================
+
+\subsection{枚举策略}
+
+由于决策变量~$\bu \in \R^4$，活跃约束数量最多为~$n_u = 4$（否则 KKT 系统过定）。对全部~$n_c = 15$~条约束，枚举活跃约束集的大小~$k = 0, 1, \ldots, n_u$：
+
+\begin{equation}
+    \text{候选活跃集总数} = \sum_{k=0}^{4} \binom{15}{k} = 1 + 15 + 105 + 455 + 1365 = 1941
+\end{equation}
+
+\subsection{互斥约束剔除}
+
+同一变量的上下界不可能同时取等（除非可行域退化为点），因此剔除以下互斥约束对：
+
+\begin{equation}
+    \text{互斥对} = \{(0,4),\; (1,5),\; (2,6),\; (3,7),\; (8,11),\; (9,12),\; (10,13)\}
+\end{equation}
+
+\subsection{可行性筛选}
+
+对每个候选集~$\mathcal{A}$：
+\begin{enumerate}[leftmargin=2em]
+    \item 构建 KKT 矩阵~$M$；
+    \item 检验~$\mathrm{rank}(M) = \dim(M)$，若奇异则跳过；
+    \item 求解~$M^{-1}$~并计算~$F_i$, $\bm{g}_i$, $\Lambda_i$, $\bm{\mu}_i$；
+    \item 构建临界区域~$\mathcal{C}_i = \{ \btheta \mid A_i^{\mathrm{cr}} \btheta \leq \bm{b}_i^{\mathrm{cr}} \}$。
+\end{enumerate}
+
+筛选后保留所有具有非空临界区域的候选集，按活跃约束数升序排列（优先检索无约束或少约束区域）。完整离线枚举算法见 Algorithm~\ref{alg:offline}。
+
+\begin{algorithm}[htbp]
+\caption{离线 mp-QP 枚举求解}
+\label{alg:offline}
+\begin{algorithmic}[1]
+\REQUIRE Hessian $H$, 约束矩阵 $G$, $\bm{w}$, $S$, 代价矩阵 $C_f$
+\ENSURE 临界区域集 $\{\mathcal{C}_i, F_i, \bm{g}_i\}$
+\STATE 初始化区域列表 $\mathcal{R} \leftarrow \emptyset$
+\FOR{$k = 0$ \TO $n_u$}
+    \FOR{每个组合 $\mathcal{A} \in \binom{[n_c]}{k}$}
+        \IF{$\mathcal{A}$ 包含互斥约束对}
+            \STATE \textbf{continue}
+        \ENDIF
+        \STATE 构建 KKT 矩阵 $M = \begin{bmatrix} H & G_\mathcal{A}^T \\ G_\mathcal{A} & O \end{bmatrix}$
+        \IF{$\mathrm{rank}(M) < \dim(M)$}
+            \STATE \textbf{continue}
+        \ENDIF
+        \STATE 计算 $M^{-1}$，提取 $F_i$, $\bm{g}_i$, $\Lambda_i$, $\bm{\mu}_i$
+        \STATE 构建临界区域 $A_i^{\mathrm{cr}}$, $\bm{b}_i^{\mathrm{cr}}$
+        \STATE $\mathcal{R} \leftarrow \mathcal{R} \cup \{(\mathcal{A}, F_i, \bm{g}_i, A_i^{\mathrm{cr}}, \bm{b}_i^{\mathrm{cr}})\}$
+    \ENDFOR
+\ENDFOR
+\STATE 按 $|\mathcal{A}|$ 升序排列 $\mathcal{R}$
+\RETURN $\mathcal{R}$
+\end{algorithmic}
+\end{algorithm}
+
+
+% ============================================================
+\section{在线查表控制}
+% ============================================================
+
+\subsection{参数向量构造}
+
+在每个~5~分钟控制周期，根据实测状态~$\bx_k$~和实测干扰~$\bd_k$~构造参数向量（使用~$N_p=12$~步累积干扰和跨小时平均参考值）：
+
+\begin{equation}
+    \btheta = \begin{bmatrix}
+        \bar{\bpsi} \\
+        \bu^{\mathrm{ref}}_{\mathrm{avg}} \\
+        \bx^{\mathrm{ref}}_{\mathrm{avg}} \\
+        p_{\mathrm{surplus}}
+    \end{bmatrix}, \quad
+    \bar{\bpsi} = \bx_k + N_p \cdot \bm{b}_d(\bd_k), \quad
+    p_{\mathrm{surplus}} = P_{\mathrm{load}} + P_{\mathrm{pump}} - P_{\mathrm{pv}}
+\end{equation}
+
+\subsection{点定位与控制律计算}
+
+遍历所有临界区域，找到~$\btheta$~所属的区域并计算最优控制：
+
+\begin{algorithm}[htbp]
+\caption{在线查表求解}
+\label{alg:online}
+\begin{algorithmic}[1]
+\REQUIRE 参数 $\btheta$, 临界区域集 $\mathcal{R}$, 累积控制矩阵 $\bar{B}_u$, 权重 $Q$, $R$
+\ENSURE 最优控制 $\bu^*$
+\STATE $J^* \leftarrow +\infty$, \; $\bu^* \leftarrow \mathrm{None}$
+\FOR{每个区域 $(\mathcal{A}_i, F_i, \bm{g}_i, A_i^{\mathrm{cr}}, \bm{b}_i^{\mathrm{cr}}) \in \mathcal{R}$}
+    \IF{$A_i^{\mathrm{cr}} \btheta \leq \bm{b}_i^{\mathrm{cr}} + \varepsilon$ \quad ($\varepsilon = 10^{-6}$)}
+        \STATE $\bu \leftarrow F_i \btheta + \bm{g}_i$ \COMMENT{仿射控制律查表}
+        \STATE $\bu \leftarrow \mathrm{clip}(\bu, \, \bm{0}, \, \bu^{\max})$ \COMMENT{安全裁剪}
+        \STATE 计算 $J = \|\bar{\bpsi} - \bx^{\mathrm{ref}}_{\mathrm{avg}} + \bar{B}_u \bu\|_Q^2 + \|\bu - \bu^{\mathrm{ref}}_{\mathrm{avg}}\|_R^2$
+        \IF{$J < J^*$}
+            \STATE $J^* \leftarrow J$, \; $\bu^* \leftarrow \bu$
+        \ENDIF
+    \ENDIF
+\ENDFOR
+\IF{$\bu^* = \mathrm{None}$}
+    \STATE $\bu^* \leftarrow \mathrm{clip}\!\left(H^{-1}(-C_f \btheta), \, \bm{0}, \, \bu^{\max}\right)$ \COMMENT{无约束 QP 回退}
+\ENDIF
+\STATE $P_{\mathrm{pur}} \leftarrow \max\!\left(0, \; P_{\mathrm{el}} + P_{\mathrm{eb}} + P_{\mathrm{hp}} + P_{\mathrm{pump}} + P_{\mathrm{load}} - P_{\mathrm{fc}} - P_{\mathrm{pv}}\right)$
+\RETURN $[\bu^*, \; P_{\mathrm{pur}}]$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{计算复杂度分析}
+
+\begin{table}[htbp]
+\centering
+\caption{在线与离线计算复杂度对比}
+\begin{tabular}{lcc}
+\toprule
+& \textbf{离线 mp-QP} & \textbf{在线查表} \\
+\midrule
+主要运算 & KKT 矩阵求逆 ($O(n_u^3)$) & 矩阵-向量乘法 ($O(n_\theta \cdot n_u)$) \\
+调用次数 & $\sum_{k} \binom{n_c}{k}$ 次 & 每控制周期 1 次（热启动可减少搜索） \\
+典型耗时 & $\sim$100 ms（一次性） & $\sim$15 $\mu$s （热启动命中） \\
+求解器依赖 & 无 (NumPy) & 无 (NumPy) \\
+预测视界 & --- & $N_p = 12$ (1 h), $N_c = 1$ (move blocking) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+相比在线 Gurobi QP 求解（典型耗时 $\sim$200--2000 $\mu$s，视~$N_p$~的变量规模而定），eMPC 查表在时序控制中实现了数倍至数十倍的加速，满足~5~分钟实时控制需求。
+
+
+% ============================================================
+\section{符号表}
+% ============================================================
+
+\begin{table}[htbp]
+\centering
+\caption{主要符号说明}
+\small
+\begin{tabular}{>{\raggedright}p{3cm} p{9cm}}
+\toprule
+\textbf{符号} & \textbf{含义} \\
+\midrule
+$T_{\mathrm{ht}},\; T_{\mathrm{ct}}$ & 热水罐温度、冷水罐温度 (°C) \\
+$h_{\mathrm{sto}}$ & 氢气缓冲罐储氢量 (kg) \\
+$P_{\mathrm{fc}},\; P_{\mathrm{hp}},\; P_{\mathrm{el}},\; P_{\mathrm{eb}}$ & 燃料电池/热泵/电解槽/电锅炉电功率 (kW) \\
+$P_{\mathrm{pur}},\; P_{\mathrm{pv}},\; P_{\mathrm{pump}}$ & 购电量/光伏发电/水泵耗电 (kW) \\
+$G_{\mathrm{load}},\; Q_{\mathrm{load}},\; P_{\mathrm{load}}$ & 热/冷/电负荷 (kW) \\
+$\eta_{\mathrm{fc}}^p,\; \eta_{\mathrm{fc}}^g$ & 燃料电池产电/产热效率 \\
+$\beta_{\mathrm{hp}}^g,\; \beta_{\mathrm{hp}}^q$ & 热泵制热/制冷系数 \\
+$\beta_{\mathrm{el}},\; \beta_{\mathrm{eb}}$ & 电解槽产氢/电锅炉产热效率 \\
+$\btheta$ & mp-QP 参数向量 $\in \R^{11}$ \\
+$\mathcal{A},\; \mathcal{I}$ & 活跃/非活跃约束集 \\
+$\blambda_\mathcal{A}$ & 活跃约束对应的拉格朗日乘子 \\
+$\mathcal{C}_i$ & 第 $i$ 个临界区域 (多面体) \\
+$F_i,\; \bm{g}_i$ & 第 $i$ 个区域的仿射控制律系数 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\end{document}
